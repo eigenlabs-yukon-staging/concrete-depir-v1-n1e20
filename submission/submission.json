@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "title": "Starter: Finite-difference two-server PIR (4 KiB records) at n = 10^20",
+  "title": "Folded finite differences and split download: points within S <= 1n, 1.1n, 2n, 4n at n = 10^20",
   "claims": [
     {
-      "statement": "For every odd D with 3 <= D <= m/2, the two-server finite-difference scheme of proof.md (one 4 KiB record per evaluation point, w = 32768 copies) is perfectly correct and perfectly private, and its per-server quantities and client gate counts match proof.md section 0 and costs.py.",
+      "statement": "For every even D >= 4 with m = 2D - 1, the folded finite-difference scheme of proof.md (Theorem B: complement pairs share one 4 KiB block, w = 32768 copies, server radii D/2 and D/2 - 1, client masks light reads by heaviness predicates) is perfectly correct and perfectly private with the per-server quantities and client gate counts of proof.md section 0 and costs.py; and for every h >= 1 the split-download scheme (Theorem A) is perfectly correct and private with S = hw, R = h, G_R = 131076h + 33233.",
       "evidence": [
         "proof.md",
         "costs.py"
@@ -14,59 +14,89 @@
         "size": "1e20",
         "kind": "theorem",
         "data": {
-          "family": "finite-differences",
-          "variant": "fd-table-4KiB",
-          "params": "integer m, odd integer D, 3 <= D <= m/2, k = 32768",
-          "costs_sha256": "200dd6a9032225ddcfc536803858e793dc9aa6f5ea5b6c5fcd628e9ea6b87b70",
-          "headline_point": {
-            "id": "m60D19",
-            "n0": "67004078422553395200",
-            "s1": [
-              "37778931862957161709568",
-              "17784019483",
-              "17784019483",
-              "582746750418944",
-              "60",
-              "715568208717618458886144",
-              "60",
-              "582746750418944"
-            ],
-            "s2": [
-              "37778931862957161709568",
-              "17784019483",
-              "17784019483",
-              "582746750418944",
-              "60",
-              "715568208717618458886144",
-              "60",
-              "582746750418944"
-            ],
-            "gq": "44373",
-            "gr": "2331004785695195",
-            "kc": "p",
-            "kp": "p"
-          },
+          "family": "folded-finite-differences",
+          "variant": "fold-even-D-m-2D-1-plus-split-download",
+          "params": "even D >= 4 and m = 2D - 1 (Theorem B); integer h >= 1 with n0 = 2hw (Theorem A); w = 32768 is the block width in bits and the number of parallel database copies (proof.md notation)",
+          "costs_sha256": "4f2c50b6d6b55b5cb2def3b9598aa3450bf1591029b363fdac9399ad18814830",
           "conversion": {
-            "kind": "copies",
-            "x": "m60D19",
-            "y": "",
-            "a": "1",
-            "b": "1"
+            "kind": "direct_sum",
+            "x": "f39D20",
+            "y": "f43D22",
+            "a": "41576",
+            "b": "177"
           },
           "exact_scores": {
-            "W": "1165493500838008",
-            "S": "75557863725914323419136",
-            "C": "1165493500837948",
-            "L": "4662009571435054",
-            "P": "1506694281161151241191424"
-          }
+            "W": "1313769748115255540",
+            "S": "399991704504537972736",
+            "C": "1313769748112080978",
+            "L": "3458092522447990808",
+            "P": "6438633304336530407424"
+          },
+          "headline_points": [
+            {
+              "id": "f39D20",
+              "n0": "2258477528186880",
+              "s1": [
+                "9007199254740992",
+                "928495764",
+                "928495764",
+                "30424949194752",
+                "76",
+                "134974434531082240",
+                "39",
+                "30424949194752"
+              ],
+              "s2": [
+                "9007199254740992",
+                "292750368",
+                "292750368",
+                "9592844058624",
+                "76",
+                "134974434531082240",
+                "39",
+                "9592844058624"
+              ],
+              "gq": "14014",
+              "gr": "80080962881727",
+              "kc": "p",
+              "kp": "p"
+            },
+            {
+              "id": "f43D22",
+              "n0": "34473557421588480",
+              "s1": [
+                "144115188075855872",
+                "8417689504",
+                "8417689504",
+                "275830849667072",
+                "84",
+                "2412115874393882624",
+                "43",
+                "275830849667072"
+              ],
+              "s2": [
+                "144115188075855872",
+                "2665685155",
+                "2665685155",
+                "87349171159040",
+                "84",
+                "2412115874393882624",
+                "43",
+                "87349171159040"
+              ],
+              "gq": "18901",
+              "gr": "726815873882190",
+              "kc": "p",
+              "kp": "p"
+            }
+          ]
         }
       }
     },
     {
-      "statement": "Server work W = 1165493500838008 at n = 10^20 (copies of m60D19).",
+      "statement": "Server work W = 1313769748115255540 at n = 10^20 (direct sum of 41576 copies of folded (39,20) and 177 copies of folded (43,22)).",
       "score": {
-        "numerator": "1165493500838008",
+        "numerator": "1313769748115255540",
         "denominator": "1"
       },
       "evidence": [
@@ -75,9 +105,9 @@
       ]
     },
     {
-      "statement": "Per-server storage S = 75557863725914323419136 bits at n = 10^20 (copies of m60D19).",
+      "statement": "Per-server storage S = 399991704504537972736 bits at n = 10^20 (direct sum of 41576 copies of folded (39,20) and 177 copies of folded (43,22)).",
       "score": {
-        "numerator": "75557863725914323419136",
+        "numerator": "399991704504537972736",
         "denominator": "1"
       },
       "evidence": [
@@ -86,9 +116,9 @@
       ]
     },
     {
-      "statement": "Per-server communication C = 1165493500837948 bits at n = 10^20 (copies of m60D19).",
+      "statement": "Per-server communication C = 1313769748112080978 bits at n = 10^20 (direct sum of 41576 copies of folded (39,20) and 177 copies of folded (43,22)).",
       "score": {
-        "numerator": "1165493500837948",
+        "numerator": "1313769748112080978",
         "denominator": "1"
       },
       "evidence": [
@@ -97,9 +127,9 @@
       ]
     },
     {
-      "statement": "Client work L = 4662009571435054 gates at n = 10^20 (copies of m60D19).",
+      "statement": "Client work L = 3458092522447990808 gates at n = 10^20 (direct sum of 41576 copies of folded (39,20) and 177 copies of folded (43,22)).",
       "score": {
-        "numerator": "4662009571435054",
+        "numerator": "3458092522447990808",
         "denominator": "1"
       },
       "evidence": [
@@ -108,9 +138,9 @@
       ]
     },
     {
-      "statement": "Preprocessing P = 1506694281161151241191424 units at n = 10^20 (copies of m60D19).",
+      "statement": "Preprocessing P = 6438633304336530407424 units at n = 10^20 (direct sum of 41576 copies of folded (39,20) and 177 copies of folded (43,22)).",
       "score": {
-        "numerator": "1506694281161151241191424",
+        "numerator": "6438633304336530407424",
         "denominator": "1"
       },
       "evidence": [
@@ -123,7 +153,7 @@
     {
       "id": "run_costs",
       "source": "costs.py",
-      "purpose": "Run starter small_case_test() and emit declared native points in the Docker sandbox.",
+      "purpose": "Run small_case_test() (starter unranking tests and branch coverage, folded-scheme gate counts, exhaustive threshold/heaviness checks, end-to-end protocol simulation, split-download tests) and emit the declared native points and nominated direct sums in the Docker sandbox.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -166,47 +196,75 @@
         "k": 20,
         "pts": [
           {
-            "id": "m60D19",
-            "n0": "67004078422553395200",
+            "id": "f39D20",
+            "n0": "2258477528186880",
             "s1": [
-              "37778931862957161709568",
-              "17784019483",
-              "17784019483",
-              "582746750418944",
-              "60",
-              "715568208717618458886144",
-              "60",
-              "582746750418944"
+              "9007199254740992",
+              "928495764",
+              "928495764",
+              "30424949194752",
+              "76",
+              "134974434531082240",
+              "39",
+              "30424949194752"
             ],
             "s2": [
-              "37778931862957161709568",
-              "17784019483",
-              "17784019483",
-              "582746750418944",
-              "60",
-              "715568208717618458886144",
-              "60",
-              "582746750418944"
+              "9007199254740992",
+              "292750368",
+              "292750368",
+              "9592844058624",
+              "76",
+              "134974434531082240",
+              "39",
+              "9592844058624"
             ],
-            "gq": "44373",
-            "gr": "2331004785695195",
+            "gq": "14014",
+            "gr": "80080962881727",
+            "kc": "p",
+            "kp": "p"
+          },
+          {
+            "id": "f43D22",
+            "n0": "34473557421588480",
+            "s1": [
+              "144115188075855872",
+              "8417689504",
+              "8417689504",
+              "275830849667072",
+              "84",
+              "2412115874393882624",
+              "43",
+              "275830849667072"
+            ],
+            "s2": [
+              "144115188075855872",
+              "2665685155",
+              "2665685155",
+              "87349171159040",
+              "84",
+              "2412115874393882624",
+              "43",
+              "87349171159040"
+            ],
+            "gq": "18901",
+            "gr": "726815873882190",
             "kc": "p",
             "kp": "p"
           }
         ],
         "conversion": {
-          "kind": "copies",
-          "x": "m60D19",
-          "y": "",
-          "a": "1",
-          "b": "1"
+          "kind": "direct_sum",
+          "x": "f39D20",
+          "y": "f43D22",
+          "a": "41576",
+          "b": "177"
         },
         "claimed_scores": {
-          "W": "1165493500838008",
-          "S": "75557863725914323419136",
-          "C": "1165493500837948",
-          "L": "4662009571435054",
-          "P": "1506694281161151241191424"
+          "W": "1313769748115255540",
+          "S": "399991704504537972736",
+          "C": "1313769748112080978",
+          "L": "3458092522447990808",
+          "P": "6438633304336530407424"
         }
       }
     }

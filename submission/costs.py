@@ -1,19 +1,25 @@
-"""Cost script of the starter submission: finite differences with 4 KiB records (rules.md revision 6.4).
+"""Cost script: folded finite differences and split download, with nominated direct sums (rules.md rev. 6.4).
 
-Standard library only, exact integers, deterministic. It evaluates exactly the expressions of the cost theorem in
-proof.md (§5) and lists the native points of the submission. G_Q is a procedure-defined count (rules §3, §8): the
-gates of the query circuit that build_query constructs. small_case_test() evaluates that same circuit on every input
-at small parameters against a direct computation of what proof.md §4.3 says it computes.
+Standard library only, exact integers, deterministic.  It evaluates exactly the expressions of the two cost
+theorems of proof.md (Theorem A: split download; Theorem B: folded finite differences), lists the native points and
+nominates the direct sums of proof.md section 6.
 
-Parameters: m (number of variables), D (odd degree, 3 <= D <= m/2), k = w = 32768 copies.
-    r = (D - 1) / 2,  V(m, r) = sum_{s <= r} C(m, s)
-    n0 = w C(m, D)
-    per server (both identical):
-      S = w 2^m,  R = B = V(m, r),  U = w V(m, r),  GA = m,  GP = w Z(m, D),  Cq = m,  Ca = w V(m, r)
-    client:
-      GQ = Q(m, D)                                       (index unranking plus m XORs, §4.3; counted by build_query)
-      GR = sum_{s=2..r} C(m, s) + w (4 V(m, r) - 3) + 3 (w - 1)
-    errors: perfect correctness, perfect privacy.
+Theorem A (split download), integer h >= 1, n0 = 2 h w:
+    per server: S = h w, R = B = h, U = h w, GA = 0, GP = 0, Cq = 0, Ca = h w;   GQ = 0, GR = 131076 h + 33233.
+Theorem B (folded finite differences), even D >= 4, m = 2D - 1, r1 = D/2, r2 = D/2 - 1, n0 = w C(m, D):
+    server j (radius r_j): S = w 2^(m-1), R = B = V(m, r_j), U = w V(m, r_j), GA = 2(m - 1), GP = w Z(m, D),
+                           Cq = m, Ca = w V(m, r_j)
+    GQ = QF(m, D)   (procedure-defined: build_unrank(m, D - 1) of the starter construction plus m XNOR gates)
+    GR = sum_{s=2..r1} C(m, s) + Th(m, D - r1, D + r1) + Th(m, D - r2, D + r2) + H(m, D, r1) + H(m, D, r2)
+         + (V1 - 1) + (V2 - 1) + w (2 (V1 + V2) - 1) + 3 (w - 1),
+    with H(m, D, rho) = sum_{e=2..rho} C(m, e)(2e - 2) + sum_{e=1..rho} C(m, e) 2e - rho (rho - 1), V_j = V(m, r_j),
+    and Th(m, kmin, kmax) the procedure-defined size of build_thresholds.
+Both theorems: perfect correctness, perfect privacy.
+
+The unranking circuit (`build_unrank`), its exhaustive small-case tests, invariant checks and branch-coverage
+assertion are the challenge starter's, unchanged; here they are applied at (m, D - 1) with D - 1 odd and
+D - 1 <= m / 2, inside the starter construction's range.
+The JSON field "k" of the entrypoint is the grid exponent (n = 10^k), unrelated to w.
 """
 from itertools import combinations
 from math import comb
@@ -590,7 +596,7 @@ def colex_subsets(m, D):
 
 
 # Exhaustive small cases (every rank s in [0, C(m, D)) AND every mask z in {0, 1}^m is evaluated):
-# covers 100% of construction lines/branches of build_unrank used across all 31 listed points, including
+# covers 100% of construction lines/branches of build_unrank used across all listed points, including
 # multi-step Rule 4b ((14, 7)) and interval/block hull collapses ((15, 3)).
 SMALL_CASES = [(6, 3), (7, 3), (8, 3), (9, 3), (10, 3), (10, 5), (11, 3), (11, 5), (14, 7), (15, 3)]
 
@@ -806,68 +812,471 @@ def small_case_test(cases=SMALL_CASES, regime_cases=None, verbose=False):
             checked += 2 * m
     return checked
 
-# ----------------------------------------------------------------------------- the cost theorem (§5)
-def point(m, D, w=W):
-    if D % 2 == 0 or D < 3 or 2 * D > m:
-        raise ValueError("needs odd D with 3 <= D <= m/2")
-    r = (D - 1) // 2
-    v = V(m, r)
-    server = dict(S=w * 2 ** m, R=v, B=v, U=w * v, GA=m, GP=w * Z(m, D), Cq=m, Ca=w * v)
-    GR = sum(comb(m, s) for s in range(2, r + 1)) + w * (4 * v - 3) + 3 * (w - 1)
-    return dict(family="finite-differences", variant="fd-table-4KiB", params=dict(m=m, D=D, k=w),
-                source_stated=True, n0=w * comb(m, D), servers=[dict(server), dict(server)],
-                GQ=Q(m, D), GR=GR, kc="perfect", kp="perfect")
 
 
-# The native points this submission declares: for each grid size n = 10^9..10^24, the instance whose padded or
-# copied form has the fewest server work W within S <= 16 n, and the one with the fewest W within the storage cap
-# (31 distinct instances).
-PARAMS = [(16, 5), (20, 7), (23, 5), (23, 9), (27, 11), (29, 5), (29, 7), (32, 13), (33, 9), (35, 15), (36, 9),
-          (36, 15), (40, 17), (41, 11), (41, 17), (43, 13), (45, 19), (46, 13), (51, 15), (52, 23), (53, 17),
-          (53, 23), (56, 17), (56, 25), (60, 19), (61, 27), (64, 21), (65, 29), (66, 21), (70, 23), (74, 25)]
+# ============================================================================= shared helpers
+def build_mux_tree(c, strings, t):
+    """Reference construction of M (checkers/reference_circuits.py): select strings[t], index wires t LSB first."""
+    items = list(strings)
+    level = 0
+    while len(items) > 1:
+        nxt = []
+        for a in range(0, len(items) - 1, 2):
+            nxt.append([c.MUX(t[level], u, v) for u, v in zip(items[a], items[a + 1])])
+        if len(items) % 2:
+            nxt.append(items[-1])
+        items, level = nxt, level + 1
+    return items[0]
+
+
+def M(k, l):
+    return 3 * (k - 1) * l
+
+
+def lit_and(c, x, y):
+    """AND of two signed literals (wire, polarity) as ONE gate whose truth table absorbs both polarities."""
+    (a, pa), (b, pb) = x, y
+    return c.gate(1 << (2 * pa + pb), a, b)
+
+
+def eval_circuit(c, columns, outputs, mask):
+    """Bit-sliced evaluation with an explicit mask (columns[k] is input k's value on every test vector)."""
+    val = {ZERO: 0, ONE: mask}
+    for idx, v in zip(c.inputs, columns):
+        val[idx] = v
+    for i, node in enumerate(c.nodes):
+        if node[0] == "g":
+            val[i] = _slice(node[1], val[node[2]], val[node[3]], mask)
+        elif node[0] == "not":
+            val[i] = ~val[node[1]] & mask
+    return [val[o] for o in outputs]
+
+
+# ============================================================================= Theorem A: split download
+LOG_W = 15
+
+
+def build_decoder(c, bits):
+    """One-hot decoder: returns d[v] = [bits == v] as signed literals (polarities absorbed by consumers)."""
+    b = len(bits)
+    if b == 1:
+        return [(bits[0], 0), (bits[0], 1)]
+    lo_n = (b + 1) // 2
+    lo = build_decoder(c, bits[:lo_n])
+    hi = build_decoder(c, bits[lo_n:])
+    return [(lit_and(c, lo[v & ((1 << lo_n) - 1)], hi[v >> lo_n]), 1) for v in range(1 << b)]
+
+
+def Dec(b):
+    return 0 if b == 1 else (1 << b) + Dec((b + 1) // 2) + Dec(b // 2)
+
+
+def build_split_reconstruct(c, idx, a1, a2, b, h):
+    """Theorem A reconstruction for block width 2^b, h blocks per server: decoder of the low b index bits, per-block
+    AND/OR selection, reference multiplexer tree M(2h, 1) on the block number."""
+    wb = 1 << b
+    x = list(a1) + list(a2)
+    d = build_decoder(c, idx[:b])
+    ys = []
+    for t in range(2 * h):
+        terms = [lit_and(c, (x[t * wb + col], 1), d[col]) for col in range(wb)]
+        acc = terms[0]
+        for u in terms[1:]:
+            acc = c.OR(acc, u)
+        ys.append([acc])
+    return build_mux_tree(c, ys, idx[b:])[0]
+
+
+def split_GR(b, h):
+    return Dec(b) + 2 * h * (2 * (1 << b) - 1) + M(2 * h, 1)
+
+
+def split_point(h, w=W):
+    assert h >= 1 and w == W
+    server = dict(S=h * w, R=h, B=h, U=h * w, GA=0, GP=0, Cq=0, Ca=h * w)
+    return dict(id="s%d" % h, family="split-download", params=dict(h=h), n0=2 * h * w,
+                servers=[dict(server), dict(server)], GQ=0, GR=split_GR(LOG_W, h), kc="perfect", kp="perfect")
+
+
+def split_small_case_test():
+    checked = 0
+    for b, h in [(b, h) for b in range(1, 7) for h in range(1, 5)] + [(LOG_W, 1), (LOG_W, 2)]:
+        c = Circuit()
+        n0 = 2 * h * (1 << b)
+        l = (n0 - 1).bit_length()
+        idx = [c.input() for _ in range(l)]
+        a1 = [c.input() for _ in range(h << b)]
+        a2 = [c.input() for _ in range(h << b)]
+        o = build_split_reconstruct(c, idx, a1, a2, b, h)
+        assert c.size([o]) == split_GR(b, h), ("split count", b, h)
+        assert not any(nd[0] == "not" for nd in c.nodes)
+        if n0 <= 16:                                   # exhaustive: every index, every database
+            nvec = 1 << n0
+            mask = (1 << nvec) - 1
+            xcols = [sum(1 << j for j in range(nvec) if (j >> k) & 1) for k in range(n0)]
+            for i in range(n0):
+                icols = [mask if (i >> p) & 1 else 0 for p in range(l)]
+                assert eval_circuit(c, icols + xcols, [o], mask)[0] == xcols[i], ("split eval", b, h, i)
+                checked += nvec
+        elif b == LOG_W:                               # 1024 (index, database) pairs, bit-sliced
+            nvec = 256
+            mask = (1 << nvec) - 1
+            g = _lcg(77 + h)
+            for rnd in range(4):
+                ivals = [next(g) % n0 for _ in range(nvec)]
+                if rnd == 0:
+                    ivals[:4] = [0, n0 - 1, W - 1, W]
+                xcols = [next(g) | (next(g) << 64) | (next(g) << 128) | (next(g) << 192) for _ in range(n0)]
+                icols = [sum(((ivals[j] >> p) & 1) << j for j in range(nvec)) for p in range(l)]
+                got = eval_circuit(c, icols + xcols, [o], mask)[0]
+                assert got == sum(((xcols[ivals[j]] >> j) & 1) << j for j in range(nvec)), ("split w15", h)
+                checked += nvec
+    assert Dec(LOG_W) == 33236
+    return checked
+
+
+def _lcg(seed):
+    s = seed & ((1 << 64) - 1)
+    while True:
+        s = (s * 6364136223846793005 + 1442695040888963407) & ((1 << 64) - 1)
+        yield s
+
+
+# ============================================================================= Theorem B: folded finite differences
+def fold_radii(D):
+    return D // 2, D // 2 - 1
+
+
+def fold_slot(y, m):
+    """Slot of point y in {0,1}^m: its low m-1 bits, all complemented when bit m-1 is set (y and its complement
+    share the slot)."""
+    low = y & ((1 << (m - 1)) - 1)
+    return low ^ (((1 << (m - 1)) - 1) if (y >> (m - 1)) & 1 else 0)
+
+
+def sets_upto(m, r):
+    """All E subset of [m] with |E| <= r, as sorted tuples: by size, then lexicographically (the public order)."""
+    out = [()]
+    for s in range(1, r + 1):
+        out += list(combinations(range(m), s))
+    return out
+
+
+def build_thresholds(c, u, kmin, kmax):
+    """T[k] = [|u| >= k] for kmin <= k <= kmax (1 <= kmin <= kmax <= len(u)).  Window recurrence over the bits
+    u_0, ..., u_{m-1}: after bit p, t_j = [|u_0..u_p| >= j] is built only for
+    max(1, kmin - (m - p - 1)) <= j <= min(p + 1, kmax); below the window it is the constant 1, above p + 1 the
+    constant 0; t_j' = t_j OR (t_{j-1} AND u_p)."""
+    m = len(u)
+    t = {}
+    for p in range(m):
+        lo_old = max(1, kmin - (m - p))
+        lo_new, hi_new = max(1, kmin - (m - p - 1)), min(p + 1, kmax)
+        get = lambda j: ONE if j < lo_old else t.get(j, ZERO)
+        t = {j: c.OR(get(j), c.AND(get(j - 1), u[p])) for j in range(lo_new, hi_new + 1)}
+    return {k: t[k] for k in range(kmin, kmax + 1)}
+
+
+_TH = {}
+
+
+def Th(m, kmin, kmax):
+    """Procedure-defined size of build_thresholds on m free input bits."""
+    key = (m, kmin, kmax)
+    if key not in _TH:
+        c = Circuit()
+        u = [c.input() for _ in range(m)]
+        T = build_thresholds(c, u, kmin, kmax)
+        _TH[key] = c.size(list(T.values()))
+    return _TH[key]
+
+
+def build_heaviness(c, u, Es, D, T):
+    """h[E] = [|u XOR 1_E| >= D] for E in Es (closed under removing max E).  Counters
+    u_j(E) = [|u cap E| >= j] extend those of E minus max(E); h[E] = T[D-e] AND prod_j (NOT u_j(E) OR T[D-e+2j])."""
+    cnt = {(): {}}
+    h = {}
+    for E in Es:
+        e = len(E)
+        if e == 0:
+            h[E] = T[D]
+            continue
+        p, par = E[-1], cnt[E[:-1]]
+        cur = {}
+        if e == 1:
+            cur[1] = u[p]
+        else:
+            cur[1] = c.OR(par[1], u[p])
+            for j in range(2, e):
+                cur[j] = c.OR(par[j], c.AND(par[j - 1], u[p]))
+            cur[e] = c.AND(par[e - 1], u[p])
+        cnt[E] = cur
+        acc = T[D - e]
+        for j in range(1, e + 1):
+            acc = c.AND(acc, c.gate(0b1011, cur[j], T[D - e + 2 * j]))     # (NOT u_j) OR T
+        h[E] = acc
+    return h
+
+
+def H(m, D, rho):
+    return (sum(comb(m, e) * (2 * e - 2) for e in range(2, rho + 1)) + sum(comb(m, e) * 2 * e for e in range(1, rho + 1))
+            - rho * (rho - 1))
+
+
+def build_fold_query(m, D):
+    """Query circuit: rank s (b wires) and mask z (m wires) -> v' = 1_{S'} (S' = complement of S, the s-th
+    (D-1)-subset in colex order, by the starter's build_unrank at (m, D - 1)) and q2 = z XOR 1_S = XNOR(z, v')."""
+    c = Circuit()
+    width = max(1, (comb(m, D) - 1).bit_length())
+    s = [c.input() for _ in range(width)]
+    z = [c.input() for _ in range(m)]
+    vp = build_unrank(c, s, m, D - 1)
+    q2 = [c.XOR(zj, c.nodes[vj][1]) if (vj >= 0 and c.nodes[vj][0] == "not") else c.XNOR(zj, vj)
+          for zj, vj in zip(z, vp)]
+    return c, s, z, vp, q2
+
+
+_QF = {}
+
+
+def QF(m, D):
+    if (m, D) not in _QF:
+        c, _, _, vp, q2 = build_fold_query(m, D)
+        _QF[(m, D)] = c.size(q2 + vp)
+    return _QF[(m, D)]
+
+
+def build_fold_reconstruct(m, D, wq):
+    """Reconstruction circuit for wq = 2^bq copies per block.  Inputs (in order): v' (m), z (m), q2 (m), c (bq),
+    then server 1's blocks for E in sets_upto(m, r1) and server 2's for E in sets_upto(m, r2), wq wires each."""
+    r1, r2 = fold_radii(D)
+    bq = wq.bit_length() - 1
+    c = Circuit()
+    vp = [c.input() for _ in range(m)]
+    z = [c.input() for _ in range(m)]
+    q2 = [c.input() for _ in range(m)]
+    cw = [c.input() for _ in range(bq)]
+    E1, E2 = sets_upto(m, r1), sets_upto(m, r2)
+    A1 = {E: [c.input() for _ in range(wq)] for E in E1}
+    A2 = {E: [c.input() for _ in range(wq)] for E in E2}
+    pi = {}
+    for E in E1:                                             # pi_E = [E subset of S] = prod_{p in E} NOT v'_p
+        if len(E) == 1:
+            pi[E] = (vp[E[0]], 0)
+        elif len(E) >= 2:
+            pi[E] = (lit_and(c, pi[E[:-1]], (vp[E[-1]], 0)), 1)
+    T1 = build_thresholds(c, z, D - r1, D + r1)
+    T2 = build_thresholds(c, q2, D - r2, D + r2)
+    h1 = build_heaviness(c, z, E1, D, T1)
+    h2 = build_heaviness(c, q2, E2, D, T2)
+    terms = []                                               # terms[k] = masked block k (list of wq wires)
+    for A, h, Es in ((A1, h1, E1), (A2, h2, E2)):
+        for E in Es:
+            mk = h[E] if E == () else lit_and(c, pi[E], (h[E], 1))
+            terms.append([c.AND(b, mk) for b in A[E]])
+    acc = terms[0]
+    for t in terms[1:]:
+        acc = [c.XOR(a, b) for a, b in zip(acc, t)]
+    out = build_mux_tree(c, [[a] for a in acc], cw)[0] if wq > 1 else acc[0]
+    return c, out, (vp, z, q2, cw, A1, A2, E1, E2)
+
+
+def fold_GR(m, D, wq=W):
+    r1, r2 = fold_radii(D)
+    V1, V2 = V(m, r1), V(m, r2)
+    return (sum(comb(m, s) for s in range(2, r1 + 1)) + Th(m, D - r1, D + r1) + Th(m, D - r2, D + r2)
+            + H(m, D, r1) + H(m, D, r2) + (V1 - 1) + (V2 - 1) + wq * (2 * (V1 + V2) - 1) + 3 * (wq - 1))
+
+
+def fold_point(D, w=W):
+    if D % 2 or D < 4:
+        raise ValueError("needs even D >= 4")
+    m = 2 * D - 1
+    r1, r2 = fold_radii(D)
+    servers = []
+    for r in (r1, r2):
+        v = V(m, r)
+        servers.append(dict(S=w * 2 ** (m - 1), R=v, B=v, U=w * v, GA=2 * (m - 1), GP=w * Z(m, D), Cq=m, Ca=w * v))
+    return dict(id="f%dD%d" % (m, D), family="folded-finite-differences", params=dict(m=m, D=D), n0=w * comb(m, D),
+                servers=servers, GQ=QF(m, D), GR=fold_GR(m, D, w), kc="perfect", kp="perfect")
+
+
+def fold_simulate(D, wq, pairs=None, ndb=64, seed=1):
+    """End-to-end simulation: preprocessing (subset zeta transform, folded slots), the query circuit, the servers'
+    canonical-address reads, and the reconstruction circuit, against x_i, on ndb pseudorandom databases at once."""
+    m = 2 * D - 1
+    r1, r2 = fold_radii(D)
+    g = _lcg(seed * 1000003 + D * 31 + wq)
+    M_ = (1 << ndb) - 1
+    nr = comb(m, D)
+    sub = colex_subsets(m, D - 1)                            # rank s -> S = complement of the s-th (D-1)-subset
+    sets = {s: tuple(p for p in range(m) if p not in sub[s]) for s in range(nr)}
+    a = [[next(g) & M_ for _ in range(nr)] for _ in range(wq)]
+    stored = []
+    for cp in range(wq):
+        Fv = [0] * (1 << m)
+        for s, S in sets.items():
+            Fv[sum(1 << p for p in S)] = a[cp][s]
+        for p in range(m):
+            for y in range(1 << m):
+                if (y >> p) & 1:
+                    Fv[y] ^= Fv[y ^ (1 << p)]
+        st = []
+        for sl in range(1 << (m - 1)):
+            y0, y1 = sl, ((~sl) & ((1 << (m - 1)) - 1)) | (1 << (m - 1))
+            heavy0 = bin(y0).count("1") >= D
+            assert heavy0 != (bin(y1).count("1") >= D)
+            assert Fv[y1 if heavy0 else y0] == 0                # the light member of the pair evaluates to 0
+            st.append(Fv[y0] if heavy0 else Fv[y1])
+        stored.append(st)
+    cq, s_w, z_w, vp_w, q2_w = build_fold_query(m, D)
+    cr, out, (vpi, zi, q2i, cwi, A1, A2, E1, E2) = build_fold_reconstruct(m, D, wq)
+    if pairs is None:
+        pairs = [(s, z) for s in range(nr) for z in range(1 << m)]
+    checked = 0
+    for s, z in pairs:
+        qin = [(s >> b) & 1 for b in range(len(s_w))] + [(z >> p) & 1 for p in range(m)]
+        vals = eval_circuit(cq, qin, vp_w + q2_w, 1)
+        vp, q2 = vals[:m], vals[m:]
+        S = sets[s]
+        assert vp == [0 if p in S else 1 for p in range(m)], ("v'", D, s)
+        q2v = sum(bit << p for p, bit in enumerate(q2))
+        assert q2v == z ^ sum(1 << p for p in S), ("q2", D, s, z)
+        ans = []
+        for q, Es in ((z, E1), (q2v, E2)):
+            slots = [fold_slot(q ^ sum(1 << p for p in E), m) for E in Es]
+            assert len(set(slots)) == len(slots)                # B_j = R_j: distinct blocks
+            for sl in slots:
+                ans += [stored[cp][sl] for cp in range(wq)]
+        for cpos in range(wq):
+            cols = [M_ if bit else 0 for bit in vp] + [M_ if (z >> p) & 1 else 0 for p in range(m)]
+            cols += [M_ if bit else 0 for bit in q2] + [M_ if (cpos >> b) & 1 else 0 for b in range(len(cwi))]
+            got = eval_circuit(cr, cols + ans, [out], M_)[0]
+            assert got == a[cpos][s], ("fold e2e", D, wq, s, z, cpos)
+            checked += ndb
+    return checked
+
+
+def fold_small_case_test():
+    checked = 0
+    # (1) G_P = w Z(m, D): the subset zeta transform with constant folding, counted on its stored (heavy) outputs
+    for D in (4, 6, 8):
+        m = 2 * D - 1
+        c = Circuit()
+        Fv = [c.input() if bin(y).count("1") == D else ZERO for y in range(1 << m)]
+        for p in range(m):
+            for y in range(1 << m):
+                if (y >> p) & 1:
+                    Fv[y] = c.XOR(Fv[y], Fv[y ^ (1 << p)])
+        assert all(Fv[y] == ZERO for y in range(1 << m) if bin(y).count("1") < D)
+        assert c.size([Fv[y] for y in range(1 << m) if bin(y).count("1") >= D]) == Z(m, D), ("GP", D)
+        checked += 1
+    # (2) reconstruction gate count against the closed form, for wq = 1, 2, 4 copies
+    for D in (4, 6, 8):
+        m = 2 * D - 1
+        for wq in ((1, 2, 4) if D < 8 else (2,)):
+            cr, out, _ = build_fold_reconstruct(m, D, wq)
+            assert cr.size([out]) == fold_GR(m, D, wq), ("GR", D, wq)
+            assert not any(nd[0] == "not" for nd in cr.nodes)
+            checked += 1
+    # (3) heaviness and thresholds: counts for D = 4, 6, 8; exhaustive evaluation over every u in {0,1}^m, D = 4, 6
+    for D in (4, 6, 8):
+        m = 2 * D - 1
+        for rho in fold_radii(D):
+            c = Circuit()
+            u = [c.input() for _ in range(m)]
+            T = build_thresholds(c, u, D - rho, D + rho)
+            Es = sets_upto(m, rho)
+            h = build_heaviness(c, u, Es, D, T)
+            assert c.size([h[E] for E in Es]) == Th(m, D - rho, D + rho) + H(m, D, rho), ("H", D, rho)
+            if D == 8:
+                continue                                     # D = 8: count only (evaluation below for D = 4, 6)
+            N = 1 << m
+            mask = (1 << N) - 1
+            cols = [sum(((x >> p) & 1) << x for x in range(N)) for p in range(m)]
+            got = eval_circuit(c, cols, [T[k] for k in range(D - rho, D + rho + 1)] + [h[E] for E in Es], mask)
+            for k in range(D - rho, D + rho + 1):
+                assert got[k - D + rho] == sum(1 << x for x in range(N) if bin(x).count("1") >= k)
+            for idx, E in enumerate(Es):
+                e1 = sum(1 << p for p in E)
+                assert got[2 * rho + 1 + idx] == sum(1 << x for x in range(N) if bin(x ^ e1).count("1") >= D)
+            checked += N * len(Es)
+    # (4) end to end: exhaustive for D = 4 (every rank, every mask, every copy), sampled for D = 6
+    for wq in (1, 2, 4):
+        checked += fold_simulate(4, wq)
+    g = _lcg(4242)
+    pairs6 = sorted({(next(g) % comb(11, 6), next(g) % (1 << 11)) for _ in range(3000)})
+    checked += fold_simulate(6, 2, pairs6)
+    # (5) the listed instances: the query circuit is the starter's build_unrank at (m, D - 1) plus m gates
+    for D in FOLD_D:
+        m = 2 * D - 1
+        assert QF(m, D) == Q(m, D - 1), ("QF", D)
+    return checked
+
+
+# ============================================================================= native points, sums, entrypoint
+FOLD_D = [12, 20, 22]                              # folded instances (m, D) = (23, 12), (39, 20), (43, 22)
+PARAMS = [(2 * D - 1, D - 1) for D in FOLD_D]      # unranking parameters used (branch-coverage target)
+SPLIT_H = [1232910156433803, 1174926757870713, 646972656125370]
+
+# Nominated direct sums at n = 10^20: (k, X, a, Y, b) = a copies of X followed by b copies of Y.
+NOMINATIONS = [
+    (20, "f23D12", 433360723, "s1232910156433803", 1),    # fewest W within S <= 1.0 n
+    (20, "f23D12", 519130033, "s1174926757870713", 1),    # fewest W within S <= 1.1 n
+    (20, "f23D12", 1300082170, "s646972656125370", 1),    # fewest W within S <= 2 n
+    (20, "f39D20", 41576, "f43D22", 177),                 # fewest W within S <= 4 n
+]
 
 
 def native_points(grid_sizes=None, cap=None, w=W):
-    return [point(m, D, w) for m, D in PARAMS]
-# --- Yukon llm-verifier Docker initial_runs entrypoint (stdin JSON -> stdout JSON) ---
+    return [fold_point(D, w) for D in FOLD_D] + [split_point(h, w) for h in SPLIT_H]
+
+
+def nominations(k=None):
+    n0 = {p["id"]: p["n0"] for p in native_points()}
+    out = []
+    for kk, X, a, Y, b in NOMINATIONS:
+        if k is not None and kk != k:
+            continue
+        assert a * n0[X] + b * n0[Y] >= 10 ** kk, ("coverage", X, a, Y, b)
+        out.append({"n": str(10 ** kk), "X": X, "a": str(a), "Y": Y, "b": str(b)})
+    return out
+
+
+def small_case_test_all():
+    checked = small_case_test()          # starter unranking tests, branch coverage against PARAMS
+    checked += fold_small_case_test()
+    checked += split_small_case_test()
+    return checked
+
+
 def _yukon_entrypoint():
     import json as _json, sys as _sys
     raw = _sys.stdin.read().strip()
     if not raw:
         for p in native_points():
-            s = p["servers"][0]
-            Wv = W * s["R"] + s["GA"]
-            print(p["params"], "n0=%.3g" % p["n0"], "W=%.4g" % Wv, "S=%.4g" % s["S"],
-                  "C=%.4g" % (s["Cq"] + s["Ca"]), "L=%.4g" % (p["GQ"] + p["GR"]),
-                  "P=%.4g" % (s["S"] + s["GP"]))
+            s = max(p["servers"], key=lambda x: W * x["R"] + x["GA"])
+            print(p["id"], "n0=%d" % p["n0"], "W=%d" % (W * s["R"] + s["GA"]), "S=%d" % s["S"])
         return
     req = _json.loads(raw)
     mode = req.get("mode")
     if mode == "small_case_test":
-        checked = small_case_test()
+        checked = small_case_test_all()
         out = {"mode": "small_case_test", "passed": True, "checked": checked}
-        bcr = globals().get("branch_coverage_report")
-        if callable(bcr):
-            rows = bcr()
-            out["branches_covered"] = all(r["exhaustive_firings"] > 0 for r in rows if r["params_firings"] > 0)
-            out["branch_coverage"] = rows
+        rows = branch_coverage_report()
+        out["branches_covered"] = all(r["exhaustive_firings"] > 0 for r in rows if r["params_firings"] > 0)
+        out["branch_coverage"] = rows
         print(_json.dumps(out))
     elif mode == "size":
         k = int(req["k"])
-        pts = native_points()
         out = []
-        for p in pts:
-            s1, s2 = p["servers"][0], p["servers"][1]
-            out.append({
-                "id": f"m{p['params']['m']}D{p['params']['D']}",
-                "n0": str(p["n0"]),
-                "s1": [str(s1[f]) for f in ("S", "R", "B", "U", "GA", "GP", "Cq", "Ca")],
-                "s2": [str(s2[f]) for f in ("S", "R", "B", "U", "GA", "GP", "Cq", "Ca")],
-                "gq": str(p["GQ"]), "gr": str(p["GR"]),
-                "kc": "p" if p["kc"] == "perfect" else str(p["kc"]),
-                "kp": "p" if p["kp"] == "perfect" else str(p["kp"]),
-            })
-        print(_json.dumps({"mode": "size", "k": k, "count": len(out), "pts": out}))
+        for p in native_points():
+            s1, s2 = p["servers"]
+            out.append({"id": p["id"], "n0": str(p["n0"]),
+                        "s1": [str(s1[f]) for f in ("S", "R", "B", "U", "GA", "GP", "Cq", "Ca")],
+                        "s2": [str(s2[f]) for f in ("S", "R", "B", "U", "GA", "GP", "Cq", "Ca")],
+                        "gq": str(p["GQ"]), "gr": str(p["GR"]), "kc": "p", "kp": "p"})
+        print(_json.dumps({"mode": "size", "k": k, "count": len(out), "pts": out, "nominations": nominations(k)}))
     else:
         raise ValueError(f"unknown mode: {mode}")
 
