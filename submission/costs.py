@@ -1,19 +1,24 @@
-"""Cost script of the starter submission: finite differences with 4 KiB records (rules.md revision 6.4).
+"""Cost script: finite differences with compressed answers (shell sums), paired client (rules.md rev. 6.4).
 
-Standard library only, exact integers, deterministic. It evaluates exactly the expressions of the cost theorem in
-proof.md (§5) and lists the native points of the submission. G_Q is a procedure-defined count (rules §3, §8): the
-gates of the query circuit that build_query constructs. small_case_test() evaluates that same circuit on every input
-at small parameters against a direct computation of what proof.md §4.3 says it computes.
+Standard library only, exact integers, deterministic.  It evaluates exactly the expressions of the cost theorem of
+proof.md (section 0) and lists the native points and nominated direct sums of the submission.
 
-Parameters: m (number of variables), D (odd degree, 3 <= D <= m/2), k = w = 32768 copies.
-    r = (D - 1) / 2,  V(m, r) = sum_{s <= r} C(m, s)
+Parameters: m, odd D with 3 <= D <= m/2, r = (D - 1)/2, k = w = 32768 copies, and a SHELL ASSIGNMENT: a list of
+pairs (s, A_s) with the A_s partitioning {0, ..., r}, every e in A_s satisfying e <= s <= r and C(D - e, s - e) odd.
+    K = sum_s C(m, s)                                  (answer blocks per server)
     n0 = w C(m, D)
     per server (both identical):
-      S = w 2^m,  R = B = V(m, r),  U = w V(m, r),  GA = m,  GP = w Z(m, D),  Cq = m,  Ca = w V(m, r)
+      S = w 2^m,  R = B = V(m, r),  U = w V(m, r),  GA = m + w sum_s Zb(m, s, A_s),  GP = w Z(m, D),
+      Cq = m,  Ca = w K
     client:
-      GQ = Q(m, D)                                       (index unranking plus m XORs, §4.3; counted by build_query)
-      GR = sum_{s=2..r} C(m, s) + w (4 V(m, r) - 3) + 3 (w - 1)
+      GQ = Q(m, D)                                     (the starter's query circuit, unchanged)
+      GR = Pi(m, shells) + w (3 K - 1 - u) + 3 (w - 1),  u = [0 is a shell]
+    Zb(m, s, A) = sum_{p < m} sum_{t >= 1, a >= 0, t + a <= s, s - a <= m - p} C(m-p-1, t-1) C(p, a)
+                  [exists e in A: t <= e <= t + a] [exists e in A: t - 1 <= e <= t - 1 + a]
+    Pi(m, shells) = sum_{j=2..max shell} (C(m, j) if j is a shell else C(m - (s'(j) - j), j)),
+                  s'(j) = the least shell above j
     errors: perfect correctness, perfect privacy.
+The unranking/query circuit, the gate builder, Z(m, D) and their tests are the challenge starter's, unchanged.
 """
 from itertools import combinations
 from math import comb
@@ -590,7 +595,7 @@ def colex_subsets(m, D):
 
 
 # Exhaustive small cases (every rank s in [0, C(m, D)) AND every mask z in {0, 1}^m is evaluated):
-# covers 100% of construction lines/branches of build_unrank used across all 31 listed points, including
+# covers 100% of construction lines/branches of build_unrank used across all listed points, including
 # multi-step Rule 4b ((14, 7)) and interval/block hull collapses ((15, 3)).
 SMALL_CASES = [(6, 3), (7, 3), (8, 3), (9, 3), (10, 3), (10, 5), (11, 3), (11, 5), (14, 7), (15, 3)]
 
@@ -806,68 +811,317 @@ def small_case_test(cases=SMALL_CASES, regime_cases=None, verbose=False):
             checked += 2 * m
     return checked
 
-# ----------------------------------------------------------------------------- the cost theorem (§5)
-def point(m, D, w=W):
+
+# ============================================================================= compressed answers (shell sums)
+def check_assignment(D, shells):
+    r = (D - 1) // 2
+    sizes = sorted(e for _, A in shells for e in A)
+    assert sizes == list(range(r + 1)), ("assignment must partition 0..r", D, shells)
+    for s, A in shells:
+        assert 0 <= s <= r
+        for e in A:
+            assert e <= s and comb(D - e, s - e) % 2 == 1, ("even multiplicity", D, s, e)
+    assert len({s for s, _ in shells}) == len(shells)
+
+
+# Shell assignments used (D -> list of (s, A_s)); the small-D entries are used by the tests.
+SHELLS = {
+    3: [(1, (0, 1))],
+    5: [(2, (2,)), (1, (0, 1))],
+    7: [(3, (0, 1, 2, 3))],
+    9: [(4, (2, 4)), (3, (3,)), (1, (0, 1))],
+    15: [(7, (0, 1, 2, 3, 4, 5, 6, 7))],
+    19: [(9, (8, 9)), (7, (4, 5, 6, 7)), (3, (0, 1, 2, 3))],
+}
+
+
+def build_shell_zeta(c, g, m, s, A):
+    """g maps E (sorted tuple, |E| in A) to a wire.  Returns {F: wire} for |F| = s with
+    out_F = XOR_{E subset F, |E| in A} g(E): the subset zeta transform on the sets of size <= s, coordinate by
+    coordinate (for p = 0..m-1, every G with p in G and |G| <= s: phi(G) <- phi(G) XOR phi(G minus p))."""
+    phi = {}
+    for j in range(s + 1):
+        for G in combinations(range(m), j):
+            phi[G] = g[G] if j in A else ZERO
+    for p in range(m):
+        for j in range(1, s + 1):
+            for G in combinations(range(m), j):
+                if p in G:
+                    phi[G] = c.XOR(phi[G], phi[tuple(x for x in G if x != p)])
+    return {F: phi[F] for F in combinations(range(m), s)}
+
+
+def Zb(m, s, A):
+    tot = 0
+    for p in range(m):
+        for t in range(1, s + 1):
+            for a in range(0, s - t + 1):
+                if s - a > m - p:
+                    continue
+                if any(t <= e <= t + a for e in A) and any(t - 1 <= e <= t - 1 + a for e in A):
+                    tot += comb(m - p - 1, t - 1) * comb(p, a)
+    return tot
+
+
+def answer_K(m, shells):
+    return sum(comb(m, s) for s, _ in shells)
+
+
+def Pi(m, shells):
+    S = sorted(s for s, _ in shells)
+    tot = 0
+    for j in range(2, S[-1] + 1):
+        if j in S:
+            tot += comb(m, j)
+        else:
+            nxt = min(s for s in S if s > j)
+            tot += comb(m - (nxt - j), j)
+    return tot
+
+
+def build_z_reconstruct(m, shells, wq):
+    """Client reconstruction for compressed answers.  Inputs (in order): v (m wires), c (bq wires), then for server
+    1 and server 2, for each shell in list order and each F in combinations order, wq wires.  Output: bit c of
+    XOR_F [F subset S] (out1_F XOR out2_F)."""
+    bq = wq.bit_length() - 1
+    c = Circuit()
+    v = [c.input() for _ in range(m)]
+    cw = [c.input() for _ in range(bq)]
+    Fs = [F for s, _ in shells for F in combinations(range(m), s)]
+    ans = [[[c.input() for _ in range(wq)] for _ in Fs] for _ in range(2)]
+    pi = {(): ONE}
+    def get_pi(F):
+        if F not in pi:
+            if len(F) == 1:
+                pi[F] = v[F[0]]
+            else:
+                pi[F] = c.AND(get_pi(F[:-1]), v[F[-1]])
+        return pi[F]
+    acc = None
+    for k, F in enumerate(Fs):
+        blk = [c.XOR(x, y) for x, y in zip(ans[0][k], ans[1][k])]
+        if F:
+            mk = get_pi(F)
+            blk = [c.AND(b, mk) for b in blk]
+        acc = blk if acc is None else [c.XOR(a, b) for a, b in zip(acc, blk)]
+    out = build_mux_tree_ref(c, [[a] for a in acc], cw)[0] if wq > 1 else acc[0]
+    return c, out, v, cw, ans, Fs
+
+
+def build_mux_tree_ref(c, strings, t):
+    """Reference multiplexer tree M (reference_circuits.py): 3 gates per 2-way multiplexer, index wires LSB first."""
+    items = list(strings)
+    level = 0
+    while len(items) > 1:
+        nxt = []
+        for a in range(0, len(items) - 1, 2):
+            nxt.append([c.XOR(u, c.AND(t[level], c.XOR(u, w_))) for u, w_ in zip(items[a], items[a + 1])])
+        if len(items) % 2:
+            nxt.append(items[-1])
+        items, level = nxt, level + 1
+    return items[0]
+
+
+def z_GR(m, shells, wq=W):
+    K = answer_K(m, shells)
+    u = 1 if any(s == 0 for s, _ in shells) else 0
+    return Pi(m, shells) + wq * (3 * K - 1 - u) + 3 * (wq - 1)
+
+
+def z_GA(m, shells, wq=W):
+    return m + wq * sum(Zb(m, s, A) for s, A in shells)
+
+
+def zpoint(m, D, w=W):
     if D % 2 == 0 or D < 3 or 2 * D > m:
         raise ValueError("needs odd D with 3 <= D <= m/2")
+    shells = SHELLS[D]
+    check_assignment(D, shells)
     r = (D - 1) // 2
     v = V(m, r)
-    server = dict(S=w * 2 ** m, R=v, B=v, U=w * v, GA=m, GP=w * Z(m, D), Cq=m, Ca=w * v)
-    GR = sum(comb(m, s) for s in range(2, r + 1)) + w * (4 * v - 3) + 3 * (w - 1)
-    return dict(family="finite-differences", variant="fd-table-4KiB", params=dict(m=m, D=D, k=w),
-                source_stated=True, n0=w * comb(m, D), servers=[dict(server), dict(server)],
-                GQ=Q(m, D), GR=GR, kc="perfect", kp="perfect")
+    K = answer_K(m, shells)
+    server = dict(S=w * 2 ** m, R=v, B=v, U=w * v, GA=z_GA(m, shells, w), GP=w * Z(m, D), Cq=m, Ca=w * K)
+    return dict(id="z%dD%d" % (m, D), params=dict(m=m, D=D), n0=w * comb(m, D), servers=[dict(server), dict(server)],
+                GQ=Q(m, D), GR=z_GR(m, shells, w), kc="perfect", kp="perfect")
 
 
-# The native points this submission declares: for each grid size n = 10^9..10^24, the instance whose padded or
-# copied form has the fewest server work W within S <= 16 n, and the one with the fewest W within the storage cap
-# (31 distinct instances).
-PARAMS = [(16, 5), (20, 7), (23, 5), (23, 9), (27, 11), (29, 5), (29, 7), (32, 13), (33, 9), (35, 15), (36, 9),
-          (36, 15), (40, 17), (41, 11), (41, 17), (43, 13), (45, 19), (46, 13), (51, 15), (52, 23), (53, 17),
-          (53, 23), (56, 17), (56, 25), (60, 19), (61, 27), (64, 21), (65, 29), (66, 21), (70, 23), (74, 25)]
+def _lcg(seed):
+    s = seed & ((1 << 64) - 1)
+    while True:
+        s = (s * 6364136223846793005 + 1442695040888963407) & ((1 << 64) - 1)
+        yield s
+
+
+def _eval(c, cols, outs, mask):
+    val = {ZERO: 0, ONE: mask}
+    for idx, col in zip(c.inputs, cols):
+        val[idx] = col
+    for i, nd in enumerate(c.nodes):
+        if nd[0] == "g":
+            val[i] = _slice(nd[1], val[nd[2]], val[nd[3]], mask)
+        elif nd[0] == "not":
+            val[i] = ~val[nd[1]] & mask
+    return [val[o] for o in outs]
+
+
+def z_simulate(m, D, wq, ranks=None, ndb=2, seed=3, nz=None):
+    """End to end, bit-sliced over ALL masks z at once: databases (wq copies, ndb independent runs), preprocessing
+    (subset zeta transform of the D-set coefficients), server reads at q XOR 1_E, the servers' answer circuits
+    (build_shell_zeta for every shell), and the client's reconstruction circuit, against x_i."""
+    shells = SHELLS[D]
+    check_assignment(D, shells)
+    g = _lcg(seed * 7919 + m * 31 + D)
+    zs = list(range(1 << m)) if nz is None else sorted({next(g) % (1 << m) for _ in range(nz)})
+    N = len(zs)
+    mask = (1 << N) - 1
+    subsets = colex_subsets(m, D)
+    if ranks is None:
+        ranks = range(len(subsets))
+    # answer circuit (one copy): inputs g(E) for |E| <= r in (size, combinations) order
+    r = (D - 1) // 2
+    ca = Circuit()
+    gE = {}
+    for j in range(r + 1):
+        for E in combinations(range(m), j):
+            gE[E] = ca.input()
+    aouts = []
+    for s, A in shells:
+        o = build_shell_zeta(ca, {E: gE[E] for E in gE if len(E) in A}, m, s, A)
+        aouts += [o[F] for F in combinations(range(m), s)]
+    assert ca.size(aouts) == sum(Zb(m, s, A) for s, A in shells), ("Zb", m, D)
+    cr, out, v_w, c_w, ans_w, Fs = build_z_reconstruct(m, shells, wq)
+    assert cr.size([out]) == z_GR(m, shells, wq), ("GR", m, D, wq)
+    checked = 0
+    for run in range(ndb):
+        Fv = []
+        coef = []
+        for cp in range(wq):
+            a = [next(g) >> 63 for _ in subsets]
+            coef.append(a)
+            T = [0] * (1 << m)
+            for idx, S in enumerate(subsets):
+                T[sum(1 << p for p in S)] = a[idx]
+            for p in range(m):
+                for y in range(1 << m):
+                    if (y >> p) & 1:
+                        T[y] ^= T[y ^ (1 << p)]
+            Fv.append(T)
+        # column over z of f_cp(z XOR e): the truth table column of f_cp with positions permuted by z -> z XOR e,
+        # one block swap per set bit p of e (swap the halves of every 2^(p+1)-block)
+        if nz is None:
+            base_col = [sum(Fv[cp][z] << z for z in range(N)) for cp in range(wq)]
+            lowm = [sum(((1 << (1 << p)) - 1) << (k << (p + 1)) for k in range(N >> (p + 1))) for p in range(m)]
+            def col(cp, e):
+                x = base_col[cp]
+                for p in range(m):
+                    if (e >> p) & 1:
+                        sh = 1 << p
+                        x = ((x >> sh) & lowm[p]) | ((x & lowm[p]) << sh)
+                return x
+        else:                                   # a deterministic sample of masks: direct lookups
+            def col(cp, e):
+                T = Fv[cp]
+                return sum(T[z ^ e] << k for k, z in enumerate(zs))
+        for s_rank in ranks:
+            S = subsets[s_rank]
+            one_S = sum(1 << p for p in S)
+            outs = [[], []]
+            for j, base in ((0, 0), (1, one_S)):
+                for cp in range(wq):
+                    cols = [col(cp, base ^ sum(1 << p for p in E)) for E in gE]
+                    outs[j].append(_eval(ca, cols, aouts, mask))
+            for cpos in range(wq):
+                cols = [mask if p in S else 0 for p in range(m)]
+                cols += [mask if (cpos >> b) & 1 else 0 for b in range(len(c_w))]
+                for j in range(2):
+                    for k in range(len(Fs)):
+                        for cp in range(wq):
+                            cols.append(outs[j][cp][k])
+                got = _eval(cr, cols, [out], mask)[0]
+                assert got == (mask if coef[cpos][s_rank] else 0), ("z e2e", m, D, wq, s_rank, cpos)
+                checked += N
+    return checked
+
+
+def z_small_case_test():
+    checked = 0
+    for D, shells in SHELLS.items():
+        check_assignment(D, shells)
+    # (1) Zb closed form against the built transform
+    for m, s, A in [(7, 3, (0, 1, 2, 3)), (8, 3, (2, 3)), (9, 4, (1, 4)), (10, 3, (0, 1, 2, 3)), (10, 5, (0, 1, 2, 3, 4, 5)),
+                    (11, 4, (2, 3)), (12, 5, (1, 2, 5)), (12, 4, (2, 4)), (13, 3, (3,)), (14, 4, (0, 1, 2, 3, 4))]:
+        c = Circuit()
+        gw = {E: c.input() for j in A for E in combinations(range(m), j)}
+        o = build_shell_zeta(c, gw, m, s, A)
+        assert c.size(list(o.values())) == Zb(m, s, A), ("Zb", m, s, A)
+        checked += 1
+    # (2) reconstruction size against the closed form, several copy counts
+    for m, D in [(6, 3), (8, 3), (10, 5), (12, 5), (14, 7), (18, 9), (19, 9)]:
+        for wq in (1, 2, 4):
+            cr, out, *_ = build_z_reconstruct(m, SHELLS[D], wq)
+            assert cr.size([out]) == z_GR(m, SHELLS[D], wq), ("GR", m, D, wq)
+            assert not any(nd[0] == "not" for nd in cr.nodes)
+            checked += 1
+    # (3) end to end, exhaustive over all masks; all ranks for small cases, sampled ranks for larger ones
+    checked += z_simulate(6, 3, 1) + z_simulate(6, 3, 2) + z_simulate(7, 3, 4)
+    checked += z_simulate(10, 5, 2)
+    g = _lcg(11)
+    checked += z_simulate(14, 7, 2, ranks=sorted({next(g) % comb(14, 7) for _ in range(200)}), ndb=1)
+    checked += z_simulate(18, 9, 2, ranks=sorted({next(g) % comb(18, 9) for _ in range(2)}), ndb=1, nz=1024)
+    return checked
+
+
+# ============================================================================= native points, sums, entrypoint
+PARAMS = [(57, 15), (61, 19)]
+
+NOMINATIONS = [
+    (20, (57, 15), 4, (61, 19), 1),     # fewest C (and L, C*L) within the storage cap
+]
+
+
+def nominations(k=None):
+    out = []
+    for kk, X, a, Y, b in NOMINATIONS:
+        if k is not None and kk != k:
+            continue
+        nX, nY = W * comb(*X), W * comb(*Y)
+        assert a * nX + b * nY >= 10 ** kk, ("coverage", kk, X, a, Y, b)
+        out.append({"n": str(10 ** kk), "X": "z%dD%d" % X, "a": str(a), "Y": "z%dD%d" % Y, "b": str(b)})
+    return out
 
 
 def native_points(grid_sizes=None, cap=None, w=W):
-    return [point(m, D, w) for m, D in PARAMS]
-# --- Yukon llm-verifier Docker initial_runs entrypoint (stdin JSON -> stdout JSON) ---
+    return [zpoint(m, D, w) for m, D in PARAMS]
+
+
 def _yukon_entrypoint():
     import json as _json, sys as _sys
     raw = _sys.stdin.read().strip()
     if not raw:
         for p in native_points():
             s = p["servers"][0]
-            Wv = W * s["R"] + s["GA"]
-            print(p["params"], "n0=%.3g" % p["n0"], "W=%.4g" % Wv, "S=%.4g" % s["S"],
-                  "C=%.4g" % (s["Cq"] + s["Ca"]), "L=%.4g" % (p["GQ"] + p["GR"]),
-                  "P=%.4g" % (s["S"] + s["GP"]))
+            print(p["id"], "n0=%d" % p["n0"], "W=%d" % (W * s["R"] + s["GA"]), "C=%d" % (s["Cq"] + s["Ca"]),
+                  "L=%d" % (p["GQ"] + p["GR"]))
         return
     req = _json.loads(raw)
     mode = req.get("mode")
     if mode == "small_case_test":
-        checked = small_case_test()
+        checked = small_case_test() + z_small_case_test()
         out = {"mode": "small_case_test", "passed": True, "checked": checked}
-        bcr = globals().get("branch_coverage_report")
-        if callable(bcr):
-            rows = bcr()
-            out["branches_covered"] = all(r["exhaustive_firings"] > 0 for r in rows if r["params_firings"] > 0)
-            out["branch_coverage"] = rows
+        rows = branch_coverage_report()
+        out["branches_covered"] = all(r["exhaustive_firings"] > 0 for r in rows if r["params_firings"] > 0)
+        out["branch_coverage"] = rows
         print(_json.dumps(out))
     elif mode == "size":
         k = int(req["k"])
-        pts = native_points()
         out = []
-        for p in pts:
-            s1, s2 = p["servers"][0], p["servers"][1]
-            out.append({
-                "id": f"m{p['params']['m']}D{p['params']['D']}",
-                "n0": str(p["n0"]),
-                "s1": [str(s1[f]) for f in ("S", "R", "B", "U", "GA", "GP", "Cq", "Ca")],
-                "s2": [str(s2[f]) for f in ("S", "R", "B", "U", "GA", "GP", "Cq", "Ca")],
-                "gq": str(p["GQ"]), "gr": str(p["GR"]),
-                "kc": "p" if p["kc"] == "perfect" else str(p["kc"]),
-                "kp": "p" if p["kp"] == "perfect" else str(p["kp"]),
-            })
-        print(_json.dumps({"mode": "size", "k": k, "count": len(out), "pts": out}))
+        for p in native_points():
+            s1, s2 = p["servers"]
+            out.append({"id": p["id"], "n0": str(p["n0"]),
+                        "s1": [str(s1[f]) for f in ("S", "R", "B", "U", "GA", "GP", "Cq", "Ca")],
+                        "s2": [str(s2[f]) for f in ("S", "R", "B", "U", "GA", "GP", "Cq", "Ca")],
+                        "gq": str(p["GQ"]), "gr": str(p["GR"]), "kc": "p", "kp": "p"})
+        print(_json.dumps({"mode": "size", "k": k, "count": len(out), "pts": out, "nominations": nominations(k)}))
     else:
         raise ValueError(f"unknown mode: {mode}")
 
