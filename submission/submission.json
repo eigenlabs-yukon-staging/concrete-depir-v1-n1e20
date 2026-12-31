@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "title": "Starter: Finite-difference two-server PIR (4 KiB records) at n = 10^20",
+  "title": "Finite differences with compressed (shell-sum) answers: lower C and L at n = 10^20",
   "claims": [
     {
-      "statement": "For every odd D with 3 <= D <= m/2, the two-server finite-difference scheme of proof.md (one 4 KiB record per evaluation point, w = 32768 copies) is perfectly correct and perfectly private, and its per-server quantities and client gate counts match proof.md section 0 and costs.py.",
+      "statement": "For every odd D with 3 <= D <= m/2 and every shell assignment (pairs (s, A_s), the A_s partitioning {0..r}, each e in A_s with e <= s and C(D-e, s-e) odd), the two-server finite-difference scheme of proof.md with compressed answers (each server returns, for every F on each shell |F| = s, the XOR of its read blocks f(q XOR 1_E) over E subset F with |E| in A_s) is perfectly correct and perfectly private, with the per-server quantities and client gate counts of proof.md section 0 and costs.py.",
       "evidence": [
         "proof.md",
         "costs.py"
@@ -15,58 +15,88 @@
         "kind": "theorem",
         "data": {
           "family": "finite-differences",
-          "variant": "fd-table-4KiB",
-          "params": "integer m, odd integer D, 3 <= D <= m/2, k = 32768",
-          "costs_sha256": "200dd6a9032225ddcfc536803858e793dc9aa6f5ea5b6c5fcd628e9ea6b87b70",
-          "headline_point": {
-            "id": "m60D19",
-            "n0": "67004078422553395200",
-            "s1": [
-              "37778931862957161709568",
-              "17784019483",
-              "17784019483",
-              "582746750418944",
-              "60",
-              "715568208717618458886144",
-              "60",
-              "582746750418944"
-            ],
-            "s2": [
-              "37778931862957161709568",
-              "17784019483",
-              "17784019483",
-              "582746750418944",
-              "60",
-              "715568208717618458886144",
-              "60",
-              "582746750418944"
-            ],
-            "gq": "44373",
-            "gr": "2331004785695195",
-            "kc": "p",
-            "kp": "p"
-          },
+          "variant": "fd-table-4KiB-paired-client-shell-sum-answers",
+          "params": "integer m, odd D with 3 <= D <= m/2, shell assignment, k = 32768",
+          "costs_sha256": "8ae5315c112d100a82bb31c3e6f7e6114375fbda7e2ed0c827687f1eba35cac9",
           "conversion": {
-            "kind": "copies",
-            "x": "m60D19",
-            "y": "",
-            "a": "1",
+            "kind": "direct_sum",
+            "x": "z57D15",
+            "y": "z61D19",
+            "a": "4",
             "b": "1"
           },
           "exact_scores": {
-            "W": "1165493500838008",
-            "S": "75557863725914323419136",
-            "C": "1165493500837948",
-            "L": "4662009571435054",
-            "P": "1506694281161151241191424"
-          }
+            "W": "6220535891525921",
+            "S": "94447329657392904273920",
+            "C": "617205387067510",
+            "L": "1851637756491892",
+            "P": "1810133644187793193238528"
+          },
+          "headline_points": [
+            {
+              "id": "z57D15",
+              "n0": "722795936561233920",
+              "s1": [
+                "4722366482869645213696",
+                "305287118",
+                "305287118",
+                "10003648282624",
+                "68352913637433",
+                "70819204901283714170880",
+                "57",
+                "8663395074048"
+              ],
+              "s2": [
+                "4722366482869645213696",
+                "305287118",
+                "305287118",
+                "10003648282624",
+                "68352913637433",
+                "70819204901283714170880",
+                "57",
+                "8663395074048"
+              ],
+              "gq": "31212",
+              "gr": "25990485961713",
+              "kc": "p",
+              "kp": "p"
+            },
+            {
+              "id": "z61D19",
+              "n0": "97315447232756121600",
+              "s1": [
+                "75557863725914323419136",
+                "20784896306",
+                "20784896306",
+                "681079482155008",
+                "5226030161690685",
+                "1432409494925265432281088",
+                "61",
+                "582551806771200"
+              ],
+              "s2": [
+                "75557863725914323419136",
+                "20784896306",
+                "20784896306",
+                "681079482155008",
+                "5226030161690685",
+                "1432409494925265432281088",
+                "61",
+                "582551806771200"
+              ],
+              "gq": "46042",
+              "gr": "1747675812566539",
+              "kc": "p",
+              "kp": "p"
+            }
+          ]
         }
       }
     },
     {
-      "statement": "Server work W = 1165493500838008 at n = 10^20 (copies of m60D19).",
+      "statement": "Server work W = 6220535891525921 at n = 10^20 (direct sum of 4 copies of (57,15) and 1 copy of (61,19), compressed answers).",
       "score": {
-        "numerator": "1165493500838008",
+        "numerator": "6220535891525921",
         "denominator": "1"
       },
       "evidence": [
@@ -75,9 +105,9 @@
       ]
     },
     {
-      "statement": "Per-server storage S = 75557863725914323419136 bits at n = 10^20 (copies of m60D19).",
+      "statement": "Per-server storage S = 94447329657392904273920 bits at n = 10^20 (direct sum of 4 copies of (57,15) and 1 copy of (61,19), compressed answers).",
       "score": {
-        "numerator": "75557863725914323419136",
+        "numerator": "94447329657392904273920",
         "denominator": "1"
       },
       "evidence": [
@@ -86,9 +116,9 @@
       ]
     },
     {
-      "statement": "Per-server communication C = 1165493500837948 bits at n = 10^20 (copies of m60D19).",
+      "statement": "Per-server communication C = 617205387067510 bits at n = 10^20 (direct sum of 4 copies of (57,15) and 1 copy of (61,19), compressed answers).",
       "score": {
-        "numerator": "1165493500837948",
+        "numerator": "617205387067510",
         "denominator": "1"
       },
       "evidence": [
@@ -97,9 +127,9 @@
       ]
     },
     {
-      "statement": "Client work L = 4662009571435054 gates at n = 10^20 (copies of m60D19).",
+      "statement": "Client work L = 1851637756491892 gates at n = 10^20 (direct sum of 4 copies of (57,15) and 1 copy of (61,19), compressed answers).",
       "score": {
-        "numerator": "4662009571435054",
+        "numerator": "1851637756491892",
         "denominator": "1"
       },
       "evidence": [
@@ -108,9 +138,9 @@
       ]
     },
     {
-      "statement": "Preprocessing P = 1506694281161151241191424 units at n = 10^20 (copies of m60D19).",
+      "statement": "Preprocessing P = 1810133644187793193238528 units at n = 10^20 (direct sum of 4 copies of (57,15) and 1 copy of (61,19), compressed answers).",
       "score": {
-        "numerator": "1506694281161151241191424",
+        "numerator": "1810133644187793193238528",
         "denominator": "1"
       },
       "evidence": [
@@ -123,7 +153,7 @@
     {
       "id": "run_costs",
       "source": "costs.py",
-      "purpose": "Run starter small_case_test() and emit declared native points in the Docker sandbox.",
+      "purpose": "Run small_case_test() (starter query tests and branch coverage, shell-sum and reconstruction gate counts, end-to-end bit-sliced protocol simulation over all masks) and emit the declared native points and the nominated direct sum in the Docker sandbox.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -166,47 +196,75 @@
         "k": 20,
         "pts": [
           {
-            "id": "m60D19",
-            "n0": "67004078422553395200",
+            "id": "z57D15",
+            "n0": "722795936561233920",
             "s1": [
-              "37778931862957161709568",
-              "17784019483",
-              "17784019483",
-              "582746750418944",
-              "60",
-              "715568208717618458886144",
-              "60",
-              "582746750418944"
+              "4722366482869645213696",
+              "305287118",
+              "305287118",
+              "10003648282624",
+              "68352913637433",
+              "70819204901283714170880",
+              "57",
+              "8663395074048"
             ],
             "s2": [
-              "37778931862957161709568",
-              "17784019483",
-              "17784019483",
-              "582746750418944",
-              "60",
-              "715568208717618458886144",
-              "60",
-              "582746750418944"
+              "4722366482869645213696",
+              "305287118",
+              "305287118",
+              "10003648282624",
+              "68352913637433",
+              "70819204901283714170880",
+              "57",
+              "8663395074048"
             ],
-            "gq": "44373",
-            "gr": "2331004785695195",
+            "gq": "31212",
+            "gr": "25990485961713",
+            "kc": "p",
+            "kp": "p"
+          },
+          {
+            "id": "z61D19",
+            "n0": "97315447232756121600",
+            "s1": [
+              "75557863725914323419136",
+              "20784896306",
+              "20784896306",
+              "681079482155008",
+              "5226030161690685",
+              "1432409494925265432281088",
+              "61",
+              "582551806771200"
+            ],
+            "s2": [
+              "75557863725914323419136",
+              "20784896306",
+              "20784896306",
+              "681079482155008",
+              "5226030161690685",
+              "1432409494925265432281088",
+              "61",
+              "582551806771200"
+            ],
+            "gq": "46042",
+            "gr": "1747675812566539",
             "kc": "p",
             "kp": "p"
           }
         ],
         "conversion": {
-          "kind": "copies",
-          "x": "m60D19",
-          "y": "",
-          "a": "1",
+          "kind": "direct_sum",
+          "x": "z57D15",
+          "y": "z61D19",
+          "a": "4",
           "b": "1"
         },
         "claimed_scores": {
-          "W": "1165493500838008",
-          "S": "75557863725914323419136",
-          "C": "1165493500837948",
-          "L": "4662009571435054",
-          "P": "1506694281161151241191424"
+          "W": "6220535891525921",
+          "S": "94447329657392904273920",
+          "C": "617205387067510",
+          "L": "1851637756491892",
+          "P": "1810133644187793193238528"
         }
       }
     }
