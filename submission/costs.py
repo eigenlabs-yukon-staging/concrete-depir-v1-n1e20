@@ -1,4 +1,4 @@
-"""Cost script of the starter submission: finite differences with 4 KiB records (rules.md revision 6.4).
+"""Cost script: finite differences with 4 KiB records, cheaper client, nominated direct sums (rules.md rev. 6.4).
 
 Standard library only, exact integers, deterministic. It evaluates exactly the expressions of the cost theorem in
 proof.md (§5) and lists the native points of the submission. G_Q is a procedure-defined count (rules §3, §8): the
@@ -12,7 +12,7 @@ Parameters: m (number of variables), D (odd degree, 3 <= D <= m/2), k = w = 3276
       S = w 2^m,  R = B = V(m, r),  U = w V(m, r),  GA = m,  GP = w Z(m, D),  Cq = m,  Ca = w V(m, r)
     client:
       GQ = Q(m, D)                                       (index unranking plus m XORs, §4.3; counted by build_query)
-      GR = sum_{s=2..r} C(m, s) + w (4 V(m, r) - 3) + 3 (w - 1)
+      GR = sum_{s=2..r} C(m, s) + w (3 V(m, r) - 2) + 3 (w - 1)   (pairwise XOR of the two servers' blocks first)
     errors: perfect correctness, perfect privacy.
 """
 from itertools import combinations
@@ -590,7 +590,7 @@ def colex_subsets(m, D):
 
 
 # Exhaustive small cases (every rank s in [0, C(m, D)) AND every mask z in {0, 1}^m is evaluated):
-# covers 100% of construction lines/branches of build_unrank used across all 31 listed points, including
+# covers 100% of construction lines/branches of build_unrank used across all listed points, including
 # multi-step Rule 4b ((14, 7)) and interval/block hull collapses ((15, 3)).
 SMALL_CASES = [(6, 3), (7, 3), (8, 3), (9, 3), (10, 3), (10, 5), (11, 3), (11, 5), (14, 7), (15, 3)]
 
@@ -813,18 +813,34 @@ def point(m, D, w=W):
     r = (D - 1) // 2
     v = V(m, r)
     server = dict(S=w * 2 ** m, R=v, B=v, U=w * v, GA=m, GP=w * Z(m, D), Cq=m, Ca=w * v)
-    GR = sum(comb(m, s) for s in range(2, r + 1)) + w * (4 * v - 3) + 3 * (w - 1)
+    GR = sum(comb(m, s) for s in range(2, r + 1)) + w * (3 * v - 2) + 3 * (w - 1)
     return dict(family="finite-differences", variant="fd-table-4KiB", params=dict(m=m, D=D, k=w),
                 source_stated=True, n0=w * comb(m, D), servers=[dict(server), dict(server)],
                 GQ=Q(m, D), GR=GR, kc="perfect", kp="perfect")
 
 
-# The native points this submission declares: for each grid size n = 10^9..10^24, the instance whose padded or
-# copied form has the fewest server work W within S <= 16 n, and the one with the fewest W within the storage cap
-# (31 distinct instances).
-PARAMS = [(16, 5), (20, 7), (23, 5), (23, 9), (27, 11), (29, 5), (29, 7), (32, 13), (33, 9), (35, 15), (36, 9),
-          (36, 15), (40, 17), (41, 11), (41, 17), (43, 13), (45, 19), (46, 13), (51, 15), (52, 23), (53, 17),
-          (53, 23), (56, 17), (56, 25), (60, 19), (61, 27), (64, 21), (65, 29), (66, 21), (70, 23), (74, 25)]
+# The native points this submission declares, all within the theorem's range (odd D, 3 <= D <= m/2): the parts of
+# the nominated direct sums at n = 10^20 and one copies instance (proof.md section 6).
+PARAMS = [(51, 21), (53, 23), (54, 19), (56, 21), (56, 23), (57, 15), (61, 19)]
+
+# Nominated direct sums (rules section 5.3), at most 8 per grid size: (k, X, a, Y, b) means a copies of X followed by
+# b copies of Y at n = 10^k (a n_X + b n_Y >= n).
+NOMINATIONS = [
+    (20, (57, 15), 4, (61, 19), 1),     # fewest W (and C, L, W*L, W*C, C*L) within the storage cap
+    (20, (56, 21), 2, (54, 19), 2),     # fewest W within S <= 64 n
+    (20, (53, 23), 4, (51, 21), 5),     # fewest W within S <= 16 n
+]
+
+
+def nominations(k=None):
+    out = []
+    for kk, X, a, Y, b in NOMINATIONS:
+        if k is not None and kk != k:
+            continue
+        nX, nY = W * comb(*X), W * comb(*Y)
+        assert a * nX + b * nY >= 10 ** kk, ("coverage", kk, X, a, Y, b)
+        out.append({"n": str(10 ** kk), "X": "m%dD%d" % X, "a": str(a), "Y": "m%dD%d" % Y, "b": str(b)})
+    return out
 
 
 def native_points(grid_sizes=None, cap=None, w=W):
@@ -867,7 +883,7 @@ def _yukon_entrypoint():
                 "kc": "p" if p["kc"] == "perfect" else str(p["kc"]),
                 "kp": "p" if p["kp"] == "perfect" else str(p["kp"]),
             })
-        print(_json.dumps({"mode": "size", "k": k, "count": len(out), "pts": out}))
+        print(_json.dumps({"mode": "size", "k": k, "count": len(out), "pts": out, "nominations": nominations(k)}))
     else:
         raise ValueError(f"unknown mode: {mode}")
 
